@@ -1,6 +1,6 @@
 #include "../src/myalloc.h"
 #include <unistd.h>
-#include <stdio.h>
+#include <string.h>
 #include <stdint.h> // for uintptr_t
 typedef struct block_header{
 	size_t size;
@@ -93,8 +93,8 @@ int check_invariants(void){
 	block_header_t *current = g_head;
 	void *program_break = sbrk(0);
 	while(current != NULL){
-		//Rule 3 - check if the size is > 0 and size is divisible by 8
-		if(current->size == 0 || (current->size%8)!=0){
+		//Rule 3 - check if the size is > 0 and size is divisible by 16
+		if(current->size == 0 || (current->size%16)!=0){
 			return 3;
 		}
 		//rule 4  payload <= brk, and size <= (brk - payload)
@@ -155,7 +155,7 @@ static block_header_t * get_free_blocks(size_t size){
 	while(current != NULL){
 		size_t remaining_space = current->size - size;
 		if(current->is_free == 1 && current->size >= size){ 
-			if(remaining_space >= (sizeof(block_header_t) + 8)){
+			if(remaining_space >= (sizeof(block_header_t) + 16)){
 				new_split_block = split_blocks(size,current);/* Function to split the blocks if the condition matches*/
 				new_split_block->is_free=0;
 				return new_split_block;
@@ -168,14 +168,84 @@ static block_header_t * get_free_blocks(size_t size){
 	return NULL;
 }
 
+void *my_calloc(size_t num, size_t size){
+	/* Pre-Alignment check*/
+	if(num == 0 || size == 0){
+		return NULL;
+	}
+	/*Over flow gaurd*/
+	if(num > SIZE_MAX/size){
+		return NULL;
+	}
+	size_t total = num * size;
+	void *ptr = my_malloc(total);
+	if(ptr !=  NULL){
+		memset(ptr, 0, total);
+	}
+	return ptr;
+
+}
+
+// Need to do Code Clean UP for my_realloc - It Is Too Messy
+
+void *my_realloc(void * ptr, size_t size){
+	/* Pre-Alignment check*/
+	if(size > SIZE_MAX - 15 || size > PTRDIFF_MAX - sizeof(block_header_t)) { return NULL; }
+	if(ptr == NULL){block_header_t *new_block = my_malloc(size);return new_block;}
+	if(size == 0){my_free(ptr);return NULL;}
+	if(ptr != NULL && size == 0){my_free(ptr); return NULL;}
+	if (size > PTRDIFF_MAX - sizeof(block_header_t)) {
+		return NULL;
+	}
+
+	/* Condition 1:- if the realloc size is less than the current ptr size. */
+	size_t aligned_size = (size + 15) & ~((size_t)15);
+	block_header_t *header = (block_header_t*)ptr-1;
+	if(header->size >= size){
+		if((header->size - size) >= (sizeof(block_header_t)+16)){
+			block_header_t *new_block = split_blocks(aligned_size, header);
+			if(new_block->next->is_free == 1){							/* Merging the blocks if there are two consective blocks*/
+				block_header_t *next_block = new_block->next;
+				next_block->size = next_block->next->size + sizeof(block_header_t)+next_block->next->size;
+				if(next_block->next->next != NULL && (char *)next_block + sizeof(block_header_t)+ next_block->size == (char *)next_block->next){
+					next_block->next = next_block->next->next;
+				}
+				if(next_block->next == g_tail){
+					g_tail = next_block;
+				}
+			}
+			return new_block;
+		}
+	}
+	
+	/* Condition 2:- If the realloc size is greater than the current ptr size and the next block is free*/
+	if(header->size < aligned_size && header->next != NULL && header->next->is_free == 1){
+		if(header->next != NULL && header->next->is_free == 1 && (char *)header + sizeof(block_header_t)+ header->size == (char *)header->next && header->size+sizeof(block_header_t)+ header->next->size >= aligned_size){
+			header->size = sizeof(block_header_t) + header->next->size;
+		}
+		if(header->size - aligned_size >= sizeof(block_header_t) + 16){
+			void *new_block = split_blocks(aligned_size,header);
+			return new_block;
+		}
+	}
+	/* Condition 3:- if it doesn't fit and next is not free then a new block*/
+	void *new_ptr = my_malloc(aligned_size);
+	if (new_ptr == NULL){
+		return NULL;
+	}
+	memcpy(new_ptr,ptr,header->size);
+	my_free(ptr);
+	return new_ptr;
+}
+
 void *my_malloc(size_t size)
 {	
 	/* Pre-Alignment check*/
-	if (size == 0 || size > SIZE_MAX - 7) {
+	if (size == 0 || size > SIZE_MAX - 15) {
 		return NULL;
 	}
 	
-	size = (size + 7) & ~((size_t)7);
+	size = (size + 15) & ~((size_t)15);
 
 	/* Post-Alignment Check */
 	if (size > PTRDIFF_MAX - sizeof(block_header_t)) {
