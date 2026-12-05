@@ -21,7 +21,7 @@ I have designed the malloc for firstfit, it traverse the list from g_head forwar
 
 ### Block layout
 This is what a memory block looks like -
-
+```text
 g_head                                          g_tail                  sbrk(0)
 ▼                                               ▼                       ▼
 0x1000     0x1020       0x1080     0x10A0       0x1100     0x1120       0x1180
@@ -32,7 +32,7 @@ g_head                                          g_tail                  sbrk(0)
 ▲                       ▲                       ▲                       ▲
 ├◄───── next/prev ─────►┴◄───── next/prev ─────►┤                  Program Break
 └── prev = NULL                                 └── next = NULL
-
+```
 Each block has a block header and payload 
 
 
@@ -41,7 +41,7 @@ size_t size - the current, 8-byte aligned capacity of the block's payload; Users
 int is_free - It tracks the block's allocations Status(0 = in use, 1 = free). when my_free() is called, it marks this as 1 and initiates bidirectional coalescing with adjacent free blocks.  
 block_header_t *next - pointer to the next block in heap chain.
 block_header_t *prev - pointer to the previous blocks in heap chain.
-
+```text
    +0    ┌─────────────────────────────┐ ◄── header
          │      size_t size (8B)       │ ┐
    +8    ├─────────────────────────────┤ │
@@ -58,7 +58,7 @@ block_header_t *prev - pointer to the previous blocks in heap chain.
          │   size Bytes (8B aligned)   │
          │                             │
 +32+size └─────────────────────────────┘
-
+```
 
 We append the new blocks at tail so that the list stays in order and a single chain is maintained.
 
@@ -70,6 +70,7 @@ We have kept the block splitting to 8 bytes Because:
 2. if after splitting the blocks if the remaining size is less than < size_of(block_header), then it will be wasted as we cannot use that memory for any other purpose especially if it has neighbouring blocks
 
 BEFORE SPLIT (Total footprint: 160 Bytes | split threshold: >= 32B header + 8B = 40B)
+```text
 +0                   +32                                                         +160
 ┌────────────────────┬──────────────────────────────────────────────────────────────┐
 │    HEADER (32B)    │                     FREE PAYLOAD (128B)                      │
@@ -77,9 +78,10 @@ BEFORE SPLIT (Total footprint: 160 Bytes | split threshold: >= 32B header + 8B =
 └────────────────────┴──────────────────────────────────────────────────────────────┘
 ▲                    ▲
 current              current + 1
-
+```
 
 AFTER SPLIT (my_malloc(32) — Total footprint stays 160 Bytes)
+```text
                                       new_block carved here
                                       ▼
 +0                   +32              +64                  +96                   +160
@@ -90,13 +92,13 @@ AFTER SPLIT (my_malloc(32) — Total footprint stays 160 Bytes)
 ▲                    ▲                ▲                    ▲
 current              current + 1      new_block            new_block + 1
                      (returned)
-
+```
 Links: current ◄──► new_block ◄──► old_next
 Notes: Updates new_block->prev = current, sets old_next->prev = new_block (if old_next != NULL), and updates g_tail = new_block if current was the tail.
 
 ### Coalescing
 - Coalescing operation is performed in my_free(), every time a block is freed the my_free()function will update the block's is_free status to 1 and it checks the neighbouring blocks is_free status and merges it.
-
+```text
 BEFORE COALESCING (Forward merge: header + next_block — Total footprint: 192 Bytes)
 +0                   +32                  +96                  +128              +192
 ┌────────────────────┬────────────────────┬────────────────────┬────────────────────┐
@@ -115,7 +117,7 @@ AFTER COALESCING (Merged into one contiguous block — Total footprint stays 192
 └────────────────────┴──────────────────────────────────────────────────────────────┘
 ▲
 header  (new size = 64 + 32 + 64 = 160 Bytes)
-
+```
 Check: (char *)header + sizeof(block_header_t) + header->size == (char *)header->next
 Links: header <--> next_block->next  (updates next->prev = header, or g_tail = header)
 Note:  my_free() then runs the same check backward against prev_block, giving full
